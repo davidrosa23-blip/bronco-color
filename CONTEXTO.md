@@ -126,9 +126,13 @@ alertReasons[], alertAcknowledged, alertAckBy, alertAckAt
 - **App**: `computeTopAlert()` — una alerta **roja sin atender mantiene al paciente
   en rojo** en el panel aunque tenga más de 7 días o registros posteriores.
   Tarjeta de alerta muestra "⏰ Recordatorio enviado el …".
-- **Pendiente para desplegar**: cuenta de servicio de Google Cloud (rol
-  "Cloud Datastore User") y clave privada de EmailJS como secretos del Worker;
-  activar en EmailJS "Allow EmailJS API for non-browser applications".
+- **Desplegado 2026-11-29** desde el panel web de Cloudflare (Worker
+  `bronco-color-recordatorio`): 4 variables + 4 secretos (`GCP_SA_EMAIL`,
+  `GCP_SA_PRIVATE_KEY`, `EMAILJS_PRIVATE_KEY`, `ALERT_EMAIL_TO`), cron
+  `0 7,8 * * *`. Prueba `?dry=1` correcta (lee Firestore). El envío real por
+  EmailJS aún no se ha visto funcionar con una alerta real.
+- Si se cambia el código, hay que volver a pegarlo en el editor de Cloudflare
+  (el Worker no se despliega solo desde GitHub).
 
 ## Commits relevantes
 ```
