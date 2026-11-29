@@ -4,9 +4,10 @@ main = "index.js"
 compatibility_date = "2026-11-01"
 
 [triggers]
-# Lunes a viernes a las 7:00 y 8:00 UTC. El código solo actúa en la que cae a las 9:00 de Madrid
-# (8:00 UTC en invierno, 7:00 UTC en verano) y se salta los festivos.
-crons = ["0 7,8 * * 1-5"]
+# Todos los días a las 7:00 y 8:00 UTC. El código solo actúa en la que cae a las 9:00 de Madrid
+# (8:00 UTC en invierno, 7:00 UTC en verano) y se salta fines de semana y festivos.
+# Ojo: en Cloudflare el día 1 es DOMINGO, así que "1-5" sería domingo a jueves. Por eso no se filtra aquí.
+crons = ["0 7,8 * * *"]
 
 [vars]
 FIREBASE_PROJECT_ID = "bronco-color"

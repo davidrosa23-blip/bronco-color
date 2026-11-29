@@ -6,7 +6,7 @@
 //   · Se envía solo a las 9:00 hora de Madrid de un día laborable.
 //   Ejemplo: alerta el viernes → cuentan lunes y martes → recordatorio el miércoles a las 9:00.
 //
-// Cloudflare Worker con tarea programada (Cron Trigger, de lunes a viernes a las 7:00 y 8:00 UTC;
+// Cloudflare Worker con tarea programada (Cron Trigger, todos los días a las 7:00 y 8:00 UTC;
 // el código solo actúa en la que corresponde a las 9:00 de Madrid, en horario de invierno o de verano).
 // Lee Firestore con una cuenta de servicio y envía el correo por la API REST de EmailJS.
 //
