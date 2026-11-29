@@ -1,0 +1,19 @@
+# BRONCO-COLOR · Worker del recordatorio de alertas rojas sin atender (Cambio D)
+name = "bronco-color-recordatorio"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+# Lunes a viernes a las 7:00 y 8:00 UTC. El código solo actúa en la que cae a las 9:00 de Madrid
+# (8:00 UTC en invierno, 7:00 UTC en verano) y se salta los festivos.
+crons = ["0 7,8 * * 1-5"]
+
+[vars]
+FIREBASE_PROJECT_ID = "bronco-color"
+EMAILJS_SERVICE_ID  = "service_9sfomfm"
+EMAILJS_TEMPLATE_ID = "template_g7zgn9u"
+EMAILJS_PUBLIC_KEY  = "SsfcXVarAoDXU52Fn"
+# HOLIDAYS = '["2026-01-01", ...]'   # opcional: sustituye la lista de festivos de Cataluña
+
+# Secretos (con `wrangler secret put NOMBRE`, nunca aquí):
+#   GCP_SA_EMAIL, GCP_SA_PRIVATE_KEY, EMAILJS_PRIVATE_KEY, ALERT_EMAIL_TO

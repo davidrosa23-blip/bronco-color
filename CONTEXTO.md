@@ -111,11 +111,24 @@ alertReasons[], alertAcknowledged, alertAckBy, alertAckAt
   `alertReasons` en registros no-verde; BC-007c → naranja (`q2_flema↑≥2`);
   BC-008b → atendida por neumo.
 
-#### Cambio D — Cloud Function recordatorio 48h *(pendiente, sesión separada)*
-- Si `alertLevel ∈ {rojo}` y `alertAcknowledged===false` y `fecha` > 48h:
-  enviar recordatorio al investigador.
-- Requiere Firebase Cloud Functions + decisión de servicio email
-  (EmailJS REST API o Firebase Trigger Email extension).
+#### Cambio D — Recordatorio de alertas rojas sin atender *(código listo 2026-11-29; falta desplegar)*
+- **Servicio**: Cloudflare Worker con Cron Trigger (`worker-recordatorio/`) + API REST de EmailJS.
+  Elegido frente a Firebase Cloud Functions para no necesitar el plan Blaze.
+- **Reglas** (acordadas con el investigador):
+  - Se cuentan **días laborables** (L–V, sin festivos de Cataluña), no horas naturales.
+  - Recordatorio **único** tras 2 días laborables completos desde el día de la alerta;
+    nada tras 4 días laborables (EF §1.7). Envío a las **9:00 hora de Madrid**.
+    Ej.: alerta el viernes → recordatorio el miércoles a las 9:00.
+  - Se cuenta desde `timestamp` (Firestore), porque `fecha` solo guarda el día.
+  - Al enviar, el Worker escribe `reminderSentAt` en el registro (no se repite).
+  - Festivos: lista `HOLIDAYS_CAT` en el código (2027 provisional); se puede
+    sustituir con la variable `HOLIDAYS` en Cloudflare para otra comunidad.
+- **App**: `computeTopAlert()` — una alerta **roja sin atender mantiene al paciente
+  en rojo** en el panel aunque tenga más de 7 días o registros posteriores.
+  Tarjeta de alerta muestra "⏰ Recordatorio enviado el …".
+- **Pendiente para desplegar**: cuenta de servicio de Google Cloud (rol
+  "Cloud Datastore User") y clave privada de EmailJS como secretos del Worker;
+  activar en EmailJS "Allow EmailJS API for non-browser applications".
 
 ## Commits relevantes
 ```

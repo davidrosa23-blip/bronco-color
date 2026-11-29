@@ -40,8 +40,9 @@ no solo el nivel. Se almacena en Firestore campo alertReasons[].
   alertAckBy: S.clinicRole, alertAckAt: new Date().toISOString()})
 - Botón "Marcar como atendida" en panel para alertas rojas
 - Alertas atendidas: excluir de topAlert
-- Recordatorio 48h si alertAcknowledged === false → Cambio D (futuro)
-- Sin más emails tras 96h (evita spam)
+- Recordatorio si alertAcknowledged === false tras 2 días laborables ("48h"), a las 9:00 → Cambio D
+- Sin más emails tras 4 días laborables ("96h", evita spam)
+- Una roja sin atender mantiene al paciente en rojo en el panel hasta marcarla como atendida
 
 ## 2. Vista de validación clínica (Fase 2a — completada)
 - renderCReview() usa S.records (no S.pending)
