@@ -468,6 +468,14 @@ const CAT_ITEMS = [
 ];
 const SYMPTOMS = ['Más tos','Disnea','Fiebre','Malestar general','Dolor torácico','Hemoptisis','Más esputo'];
 const ALERT_PRIORITY = {rojo:4, naranja:3, ambar:2, verde:1};
+// Color del paciente en el panel (Cambio D):
+// - el más grave de los registros de los últimos 7 días sin atender, y además
+// - cualquier alerta ROJA sin atender, tenga la antigüedad que tenga (sigue en rojo hasta "Marcar como atendida").
+function computeTopAlert(allRecs, recentRecs){
+  const pending=[...recentRecs.filter(r=>!r.alertAcknowledged),
+                 ...allRecs.filter(r=>r.alertLevel==='rojo'&&!r.alertAcknowledged)];
+  return pending.reduce((best,r)=>(ALERT_PRIORITY[r.alertLevel]||0)>(ALERT_PRIORITY[best]||0)?r.alertLevel:best,'verde');
+}
 const ETIOLOGIAS = ['Idiopática','Post-infecciosa','EPOC asociado','Asma asociada','Inmunodeficiencia','Discinesia ciliar','Fibrosis quística','ABPA','Post-tuberculosa','Otra'];
 const COMORBILIDADES = ['EPOC','Asma','Cardiopatía isquémica','Insuficiencia cardíaca','Hepatopatía','Diabetes mellitus','Insuficiencia renal crónica','Neoplasia activa','ERGE','Rinosinusitis crónica'];
 const MRC_LABELS = ['0 – Sin disnea','1 – Disnea en esfuerzo intenso','2 – Disnea en cuesta o rápido','3 – Más lento que coetáneos, paradas',  '4 – Paradas cada 100 m o a los 5 min'];
@@ -648,14 +656,15 @@ function genDemoRecords(){
      cat:24,catAnswers:[4,4,3,4,3,3,2,3],symptoms:['Más tos','Disnea','Fiebre','Hemoptisis'],wellbeing:'peor',alertLevel:'rojo',baseline:11,image:null,
      aiGrade:6,aiCode:'P',aiConfidence:'alta',aiReasoning:'Verde-oliva saturado, purulento claro',
      catDelta:9,catDeltaByQ:dq([4,4,3,4,3,3,2,3],[2,2,2,2,2,2,1,2]),wellbeingAuto:'empeora',
-     alertReasons:['hemoptisis','catDelta≥5'],...PEND},
+     alertReasons:['hemoptisis','catDelta≥5'],...PEND,reminderSentAt:daysAgo(0)+'T08:00:00Z'},
 
     // ── BC-004 ──────────────────────────────────────────────────────
     {id:'R-004a',fecha:daysAgo(35),patientId:'BC-004',tipoVisita:'semanal',murray:'P',murrayGrade:'5',
      cat:22,catAnswers:[4,3,3,4,3,2,3,2],symptoms:['Más tos','Disnea','Fiebre'],wellbeing:'peor',alertLevel:'rojo',baseline:14,image:null,
      aiGrade:5,aiCode:'P',aiConfidence:'alta',aiReasoning:'Amarillo intenso saturado',
      catDelta:null,catDeltaByQ:null,wellbeingAuto:null,
-     alertReasons:['esputo_grave','fiebre'],...val(5,'P',34)},
+     alertReasons:['esputo_grave','fiebre'],...val(5,'P',34),
+     alertAcknowledged:true,alertAckBy:'neumo',alertAckAt:daysAgo(34)+'T11:00:00Z'},
     {id:'R-004b',fecha:daysAgo(21),patientId:'BC-004',tipoVisita:'seguimiento',murray:'MP',murrayGrade:'4',
      cat:17,catAnswers:[3,2,2,3,2,2,2,1],symptoms:['Más tos'],wellbeing:'algo-peor',alertLevel:'ambar',baseline:14,image:null,
      aiGrade:4,aiCode:'MP',aiConfidence:'alta',aiReasoning:'Amarillo claro definido',
@@ -1826,7 +1835,7 @@ function getPatientSummary(){
     const last=sorted[sorted.length-1]; const catRecs=sorted.filter(r=>r.cat!=null); const murRecs=sorted.filter(r=>r.murray);
     const cutoff=new Date(); cutoff.setDate(cutoff.getDate()-7);
     const recent=sorted.filter(r=>new Date(r.fecha)>=cutoff);
-    const topAlert=recent.filter(r=>!r.alertAcknowledged).reduce((best,r)=>(ALERT_PRIORITY[r.alertLevel]||0)>(ALERT_PRIORITY[best]||0)?r.alertLevel:best,'verde');
+    const topAlert=computeTopAlert(sorted,recent);
     const baseline=last?.baseline??(catRecs.length>=4?Math.round(catRecs.slice(0,4).reduce((a,r)=>a+r.cat,0)/4):null);
     const prof=S.profiles[pid]||null;
     return{pid,recs:sorted,last,catRecs,murRecs,topAlert,baseline,prof,
@@ -1913,7 +1922,7 @@ function renderCPatient(){
   const lv=lastCat?catLevel(lastCat.cat):null;
   const cutoff=new Date(); cutoff.setDate(cutoff.getDate()-7);
   const recent=recs.filter(r=>new Date(r.fecha)>=cutoff);
-  const topAlert=recent.filter(r=>!r.alertAcknowledged).reduce((b,r)=>(ALERT_PRIORITY[r.alertLevel]||0)>(ALERT_PRIORITY[b]||0)?r.alertLevel:b,'verde');
+  const topAlert=computeTopAlert(recs,recent);
   const prof=S.profiles[pid]||null;
   const bsi=computeBSI(prof); const ef=computeEFACED(prof);
   const bsiSev=bsiSeverity(bsi); const efSev=efacedSeverity(ef);
@@ -2019,6 +2028,7 @@ function renderCPatient(){
       ${r.alertReasons?.length?`<div style="font-size:10px;color:var(--grey-400);">Motivo: ${r.alertReasons.join(' · ')}</div>`:''}
       ${r.alertLevel==='rojo'&&!acked?`<button class="btn btn-sm ack-btn" data-rid="${r.id}" style="margin-top:8px;width:100%;font-size:11px;background:var(--grey-100);border:1px solid var(--grey-300);color:var(--grey-700);">✓ Marcar como atendida</button>`:''}
       ${acked?`<div style="font-size:10px;color:var(--grey-400);margin-top:4px;">✓ Atendida por ${r.alertAckBy} · ${r.alertAckAt?.split('T')[0]}</div>`:''}
+      ${r.reminderSentAt&&!acked?`<div style="font-size:10px;color:var(--red-700);margin-top:4px;">⏰ Recordatorio enviado el ${r.reminderSentAt.split('T')[0]}</div>`:''}
     </div>`;}).join('')}
   </div></div>`:'<div class="alert al-g"><div class="al-dot dg"></div><div class="al-text"><strong>Sin alertas activas</strong>Dentro de su rango habitual.</div></div>'}
 
