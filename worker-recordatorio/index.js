@@ -28,17 +28,19 @@ const SEND_HOUR = 9;          // hora local de envío
 const MIN_WORKDAYS = 2;       // recordatorio a los 2 días laborables
 const MAX_WORKDAYS = 4;       // después de 4 días laborables ya no se manda nada
 
-// Festivos de Cataluña (DOGC). Incluye también los que caen en fin de semana, no molesta.
-// Revisar cada año y añadir los locales del municipio del hospital si se quiere.
+// Festivos de Cataluña (DOGC) + locales de Barcelona. Incluye también los que caen en fin de semana, no molesta.
+// Incluye los 2 festivos locales de Barcelona (Hospital de Sant Pau). Revisar cada año.
 // 2027 es PROVISIONAL hasta que salga publicado el calendario oficial.
 export const HOLIDAYS_CAT = [
   // 2026
   '2026-01-01','2026-01-06','2026-04-03','2026-04-06','2026-05-01','2026-06-24',
   '2026-08-15','2026-09-11','2026-10-12','2026-12-08','2026-12-25','2026-12-26',
+  '2026-05-25','2026-09-24', // locales de Barcelona (Hospital de Sant Pau): Segunda Pascua y La Mercè
   // 2027 (provisional)
   '2027-01-01','2027-01-06','2027-03-26','2027-03-29','2027-05-01','2027-06-24',
   '2027-08-15','2027-09-11','2027-10-12','2027-11-01','2027-12-06','2027-12-08',
   '2027-12-25','2027-12-26',
+  '2027-05-17','2027-09-24', // locales de Barcelona: Segunda Pascua y La Mercè (provisional)
 ];
 
 // Fecha local de Madrid "AAAA-MM-DD" y hora local de un instante.
