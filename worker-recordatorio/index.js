@@ -1,8 +1,8 @@
-// BRONCO-COLOR · Cambio D — Recordatorio 48 h de alertas rojas sin atender
+// BRONCO-COLOR · Cambio D — Recordatorio a los 2 días laborables de alertas rojas sin atender
 // v1 (2026-11-29). Reglas acordadas con el investigador:
 //   · Se cuentan DÍAS LABORABLES (lunes a viernes, sin festivos), no horas naturales.
-//   · Recordatorio único cuando han pasado 2 días laborables completos desde el día de la alerta
-//     ("48 h"); nada después de 4 días laborables ("96 h", EF v1.0 §1.7).
+//   · Recordatorio único cuando han pasado 2 días laborables completos desde el día de la alerta;
+//     nada después de 4 días laborables (EF v1.0 §1.7).
 //   · Se envía solo a las 9:00 hora de Madrid de un día laborable.
 //   Ejemplo: alerta el viernes → cuentan lunes y martes → recordatorio el miércoles a las 9:00.
 //
@@ -25,8 +25,8 @@
 
 const TZ = 'Europe/Madrid';
 const SEND_HOUR = 9;          // hora local de envío
-const MIN_WORKDAYS = 2;       // "48 h"
-const MAX_WORKDAYS = 4;       // "96 h": después ya no se manda nada
+const MIN_WORKDAYS = 2;       // recordatorio a los 2 días laborables
+const MAX_WORKDAYS = 4;       // después de 4 días laborables ya no se manda nada
 
 // Festivos de Cataluña (DOGC). Incluye también los que caen en fin de semana, no molesta.
 // Revisar cada año y añadir los locales del municipio del hospital si se quiere.
