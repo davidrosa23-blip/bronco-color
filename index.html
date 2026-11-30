@@ -567,6 +567,7 @@ const S = {
   wImage: null,
   // Data
   records: [],
+  isDemo: false,   // true cuando S.records son datos de demostración (Fase 4)
   profiles: {},       // { pid: profileData }
   cEditProfile: null, // pid being edited, or null
   stream: null,
@@ -583,6 +584,7 @@ function daysAgo(n){const d=new Date();d.setDate(d.getDate()-n);return d.toISOSt
 
 // ── DEMO DATA ────────────────────────────────────────────────────────
 function genDemoRecords(){
+  S.isDemo = true;
   // Helper para delta por pregunta
   function dq(curr, prev) {
     const r={};
@@ -917,6 +919,7 @@ async function loadAllRecords(){
   try{
     const [all, profs] = await Promise.all([window.DB.getAllRecords(), window.DB.getAllProfiles()]);
     S.records = all;
+    S.isDemo = false;
     S.profiles = profs;
     // If no Firebase records, load demo data for the panel
     if(all.length === 0){ S.records=genDemoRecords(); }
@@ -1303,6 +1306,7 @@ async function clinValidate(recordId, grade1to8, notes) {
   r.clinicianCode        = m.code;
   r.clinicianValidatedAt = new Date().toISOString();
   r.clinicianNotes       = notes || null;
+  r.clinicianBy          = S.clinicRole || null;
   render();
   if (window.DB) {
     try {
@@ -1311,9 +1315,166 @@ async function clinValidate(recordId, grade1to8, notes) {
         clinicianCode:        r.clinicianCode,
         clinicianValidatedAt: r.clinicianValidatedAt,
         clinicianNotes:       r.clinicianNotes,
+        clinicianBy:          r.clinicianBy,
       });
     } catch(e) { console.warn('updateRecord:', e.message); }
   }
+}
+// ── CONCORDANCIA (Fase 4) ───────────────────────────────────────────
+// Funciones estadísticas puras, sin dependencias. Verificadas contra
+// pingouin.intraclass_corr (ICC2) y sklearn cohen_kappa_score(weights='quadratic').
+const AGREE_MIN_N = 30; // por debajo, resultados "provisionales"
+function _lnGamma(z){
+  const g=[676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,
+           12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(z<0.5) return Math.log(Math.PI/Math.sin(Math.PI*z))-_lnGamma(1-z);
+  z-=1; let x=0.99999999999980993;
+  for(let i=0;i<8;i++) x+=g[i]/(z+i+1);
+  const t=z+7.5;
+  return 0.5*Math.log(2*Math.PI)+(z+0.5)*Math.log(t)-t+Math.log(x);
+}
+function _betacf(a,b,x){
+  const MAXIT=300,EPS=3e-14,FPMIN=1e-300;
+  let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;
+  if(Math.abs(d)<FPMIN) d=FPMIN; d=1/d; let h=d;
+  for(let m=1;m<=MAXIT;m++){
+    const m2=2*m; let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN; c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN; d=1/d; h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN; c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN; d=1/d;
+    const del=d*c; h*=del; if(Math.abs(del-1)<EPS) break;
+  }
+  return h;
+}
+function _ibeta(x,a,b){ // beta incompleta regularizada I_x(a,b)
+  if(x<=0) return 0; if(x>=1) return 1;
+  const bt=Math.exp(_lnGamma(a+b)-_lnGamma(a)-_lnGamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  return x<(a+1)/(a+b+2) ? bt*_betacf(a,b,x)/a : 1-bt*_betacf(b,a,1-x)/b;
+}
+function _fCdf(f,d1,d2){ return f<=0?0:_ibeta(d1*f/(d1*f+d2),d1/2,d2/2); }
+function _fQuantile(p,d1,d2){ // búsqueda por bisección sobre la CDF de F
+  let lo=0,hi=1; while(_fCdf(hi,d1,d2)<p && hi<1e8) hi*=2;
+  for(let i=0;i<200;i++){ const mid=(lo+hi)/2; if(_fCdf(mid,d1,d2)<p) lo=mid; else hi=mid; if(hi-lo<1e-12*hi) break; }
+  return (lo+hi)/2;
+}
+// ICC(A,1): dos vías, acuerdo absoluto, medida única (McGraw & Wong 1996;
+// = ICC(2,1) de Shrout & Fleiss). pairs = [[x,y],...]. IC 95 % por método F.
+function iccA1(pairs){
+  const n=pairs.length, k=2;
+  if(n<3) return null;
+  let grand=0; pairs.forEach(([a,b])=>grand+=a+b); grand/=n*k;
+  const c=[0,0]; pairs.forEach(([a,b])=>{c[0]+=a;c[1]+=b;}); c[0]/=n; c[1]/=n;
+  let ssr=0,ssc=0,sst=0;
+  pairs.forEach(([a,b])=>{ const m=(a+b)/2; ssr+=k*(m-grand)**2; sst+=(a-grand)**2+(b-grand)**2; });
+  ssc=n*((c[0]-grand)**2+(c[1]-grand)**2);
+  const sse=sst-ssr-ssc;
+  const msr=ssr/(n-1), msc=ssc/(k-1), mse=sse/((n-1)*(k-1));
+  const den=msr+(k-1)*mse+k*(msc-mse)/n;
+  if(!(den>0)) return null; // sin variabilidad: ICC no definido
+  const icc=(msr-mse)/den;
+  let lo=null, hi=null;
+  if(icc<1 && mse>0){
+    const a=k*icc/(n*(1-icc)), b=1+k*icc*(n-1)/(n*(1-icc));
+    const v=(a*msc+b*mse)**2/((a*msc)**2/(k-1)+(b*mse)**2/((n-1)*(k-1)));
+    const fl=_fQuantile(0.975,n-1,v), fu=_fQuantile(0.975,v,n-1);
+    lo=n*(msr-fl*mse)/(fl*(k*msc+(k*n-k-n)*mse)+n*msr);
+    hi=n*(fu*msr-mse)/(k*msc+(k*n-k-n)*mse+n*fu*msr);
+  }
+  return {icc, lo, hi, n};
+}
+// Kappa ponderado cuadrático para escala ordinal 1..K
+function weightedKappa(pairs,K){
+  const n=pairs.length; if(n<2) return null;
+  const O=Array.from({length:K},()=>Array(K).fill(0)), ra=Array(K).fill(0), rb=Array(K).fill(0);
+  pairs.forEach(([a,b])=>{O[a-1][b-1]++;ra[a-1]++;rb[b-1]++;});
+  let num=0,den=0;
+  for(let i=0;i<K;i++) for(let j=0;j<K;j++){
+    const w=((i-j)**2)/((K-1)**2);
+    num+=w*O[i][j]; den+=w*ra[i]*rb[j]/n;
+  }
+  return den>0 ? 1-num/den : null;
+}
+function iccLabel(v){
+  if(v==null) return {txt:'—',color:'var(--grey-400)'};
+  if(v<0.5)  return {txt:'Pobre',color:'var(--red-600)'};
+  if(v<0.75) return {txt:'Moderada',color:'var(--amber-600)'};
+  if(v<0.9)  return {txt:'Buena',color:'var(--green-600)'};
+  return {txt:'Excelente',color:'var(--green-600)'};
+}
+const _validGrade=g=>Number.isInteger(g)&&g>=1&&g<=8;
+const _murrayCat=g=>g<=2?'M':g<=4?'MP':g<=6?'P':'P+';
+// Concordancia de un evaluador ('ai' o 'patient') frente al clínico.
+// Solo entran registros con ambos grados válidos (1–8).
+function computeAgreement(records, rater){
+  const field = rater==='patient' ? 'murrayGrade' : 'aiGrade';
+  const recs = records.filter(r=>_validGrade(Number(r[field]))&&_validGrade(Number(r.clinicianGrade)));
+  const pairs = recs.map(r=>[Number(r[field]),Number(r.clinicianGrade)]);
+  const n = pairs.length;
+  const out = {rater, n, provisional:n<AGREE_MIN_N, icc:null, kappa:null,
+               exact:null, within1:null, category:null, bias:null, matrix:null, byConfidence:null};
+  if(!n) return out;
+  out.icc = iccA1(pairs);
+  out.kappa = weightedKappa(pairs,8);
+  out.exact = pairs.filter(([a,b])=>a===b).length/n;
+  out.within1 = pairs.filter(([a,b])=>Math.abs(a-b)<=1).length/n;
+  out.category = pairs.filter(([a,b])=>_murrayCat(a)===_murrayCat(b)).length/n;
+  out.bias = pairs.reduce((s,[a,b])=>s+(a-b),0)/n;
+  out.matrix = Array.from({length:8},()=>Array(8).fill(0));
+  pairs.forEach(([a,b])=>out.matrix[a-1][b-1]++);
+  if(rater==='ai'){
+    out.byConfidence = ['alta','media','baja'].map(lvl=>{
+      const p=recs.filter(r=>r.aiConfidence===lvl).map(r=>[Number(r.aiGrade),Number(r.clinicianGrade)]);
+      return {level:lvl, n:p.length, exact:p.length?p.filter(([a,b])=>a===b).length/p.length:null,
+              within1:p.length?p.filter(([a,b])=>Math.abs(a-b)<=1).length/p.length:null};
+    });
+  }
+  return out;
+}
+
+const _pct=v=>v==null?'—':Math.round(v*100)+'%';
+const _dec=(v,d=2)=>v==null?'—':v.toFixed(d).replace('.',',');
+function renderDemoWarning(){
+  return S.isDemo?`<div class="alert al-a" style="margin-bottom:10px;"><div class="al-dot da"></div><div class="al-text"><strong>Datos de demostración</strong>Estas métricas se calculan sobre registros ficticios, no sobre pacientes del estudio.</div></div>`:'';
+}
+// Bloque completo de métricas de concordancia (vista Validación)
+function renderAgreementBlock(ag, title){
+  const lab=iccLabel(ag.icc?.icc);
+  const ci=ag.icc&&ag.icc.lo!=null?`IC 95 %: ${_dec(ag.icc.lo)} – ${_dec(ag.icc.hi)}`:'IC 95 %: —';
+  const prov=ag.n&&ag.provisional?`<span class="tag" style="background:var(--amber-50,#FFFBEB);color:var(--amber-600);margin-left:6px;">provisional · ${ag.n}/${AGREE_MIN_N} pares</span>`:'';
+  if(!ag.n) return `<div style="font-size:12px;color:var(--grey-400);padding:8px 0;">${title}: sin pares validados todavía.</div>`;
+  const cell=(k,v)=>`<div class="stat-b"><div class="stat-n" style="font-size:16px;">${v}</div><div class="stat-l">${k}</div></div>`;
+  const bias=ag.bias==null?'—':(ag.bias>0?'+':'')+_dec(ag.bias);
+  const mx=ag.matrix.map((row,i)=>`<tr><th style="padding:2px 4px;color:var(--grey-500);">${i+1}</th>${row.map((v,j)=>`<td style="padding:2px 4px;text-align:center;font-family:var(--mono);${i===j?'background:var(--green-50);font-weight:700;':Math.abs(i-j)===1?'background:var(--grey-50);':''}${v?'':'color:var(--grey-300);'}">${v}</td>`).join('')}</tr>`).join('');
+  const conf=ag.byConfidence?`<div style="font-size:11px;margin-top:8px;"><div style="font-weight:600;margin-bottom:3px;">Por confianza de la IA</div>${ag.byConfidence.map(c=>`<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--grey-100);"><span>${c.level==='alta'?'🟢 Alta':c.level==='media'?'🟡 Media':'🔴 Baja'} (n=${c.n})</span><span style="font-family:var(--mono);">exacto ${_pct(c.exact)} · ±1 ${_pct(c.within1)}</span></div>`).join('')}</div>`:'';
+  return `<div style="margin-bottom:10px;">
+    <div style="font-size:12px;font-weight:700;margin-bottom:6px;">${title}${prov}</div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:8px;">
+      <span style="font-size:28px;font-weight:700;font-family:var(--mono);color:${lab.color};">${_dec(ag.icc?.icc)}</span>
+      <span style="font-size:12px;font-weight:600;color:${lab.color};">ICC · ${lab.txt}</span>
+      <span style="font-size:11px;color:var(--grey-500);margin-left:auto;">${ci} · n=${ag.n}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+      ${cell('Kappa pond.',_dec(ag.kappa))}${cell('Exacto',_pct(ag.exact))}${cell('±1 grado',_pct(ag.within1))}${cell('Sesgo (grados)',bias)}
+    </div>
+    <div style="font-size:11px;color:var(--grey-500);margin-top:4px;">Misma categoría M/MP/P/P+: ${_pct(ag.category)}. Sesgo &gt; 0 = ${ag.rater==='patient'?'el paciente':'la IA'} puntúa más alto que el clínico.</div>
+    <details style="margin-top:8px;font-size:11px;"><summary style="cursor:pointer;color:var(--blue-700);">Tabla 8×8 (filas: ${ag.rater==='patient'?'paciente':'IA'} · columnas: clínico)</summary>
+      <table style="border-collapse:collapse;margin-top:6px;font-size:11px;"><tr><th></th>${[1,2,3,4,5,6,7,8].map(g=>`<th style="padding:2px 4px;color:var(--grey-500);">${g}</th>`).join('')}</tr>${mx}</table>
+    </details>
+    ${conf}
+  </div>`;
+}
+function exportPairsCSV(){
+  const hdr=['ID','Paciente','Fecha','Grado_IA','Confianza_IA','Grado_Paciente','Grado_Clinico','Validado_por','Fecha_validacion','Datos_demo'];
+  const ok=g=>_validGrade(Number(g));
+  const rows=S.records.filter(r=>ok(r.clinicianGrade)&&(ok(r.aiGrade)||ok(r.murrayGrade))).map(r=>[
+    r.id, r.patientId, r.fecha||'', ok(r.aiGrade)?r.aiGrade:'', r.aiConfidence||'',
+    ok(r.murrayGrade)?r.murrayGrade:'', r.clinicianGrade, r.clinicianBy||'',
+    r.clinicianValidatedAt?r.clinicianValidatedAt.split('T')[0]:'', S.isDemo?'si':'no']);
+  const csv=[hdr,...rows].map(r=>r.join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=`BRONCO-COLOR_pares_concordancia_${new Date().toISOString().split('T')[0]}.csv`;
+  a.click();
 }
 function loginPatient(){
   const val=document.getElementById('pid-input').value.trim().toUpperCase();
@@ -1328,7 +1489,7 @@ function loginPatient(){
 function exportCSV(){
   const hdr=['ID','Fecha','Paciente','TipoVisita',
              'Murray_Paciente','Murray_IA','GradoIA','Confianza_IA',
-             'Clinico_Grado','Clinico_Code','Clinico_Fecha','Clinico_Notas',
+             'Clinico_Grado','Clinico_Code','Clinico_Fecha','Clinico_Notas','Clinico_Por',
              'CAT','CatDelta','WellbeingAuto','Bienestar','Síntomas','BSI','e-FACED'];
   const rows=S.records.map(r=>{
     const p=S.profiles[r.patientId];
@@ -1337,7 +1498,7 @@ function exportCSV(){
       r.murray||'', r.aiCode||'', r.aiGrade??'', r.aiConfidence||'',
       r.clinicianGrade??'', r.clinicianCode||'',
       r.clinicianValidatedAt?r.clinicianValidatedAt.split('T')[0]:'',
-      r.clinicianNotes||'',
+      r.clinicianNotes||'', r.clinicianBy||'',
       r.cat??'', r.catDelta??'', r.wellbeingAuto||'', r.wellbeing||'',
       (r.symptoms||[]).join(';'), p?.bsi??'', p?.efaced??'',
     ];
@@ -1845,11 +2006,11 @@ function renderCPanel(){
   const nOrange=patients.filter(p=>p.topAlert==='naranja').length;
   const nAmber=patients.filter(p=>p.topAlert==='ambar').length;
   const nGreen=patients.filter(p=>p.topAlert==='verde').length;
-  const valRecs=S.records.filter(r=>r.murray&&r.clinicianGrade!=null);
-  const conc=valRecs.length?Math.round(valRecs.filter(r=>r.clinicianCode===r.aiCode).length/valRecs.length*100):0;
+  const agAI=computeAgreement(S.records,'ai');
+  const iccLab=iccLabel(agAI.icc?.icc);
   const pend=S.records.filter(r=>r.murray&&r.clinicianGrade==null).length;
 
-  return`<div class="card">
+  return`${renderDemoWarning()}<div class="card">
     <div class="card-hdr" style="justify-content:space-between;">
       <div style="display:flex;align-items:center;gap:8px;"><div class="ci">📊</div><h2>Panel · ${S.clinicRole==='neumo'?'👨‍⚕️ Neumología':'👩‍💼 Gestora'}</h2></div>
       <button class="btn btn-ghost btn-sm" onclick="logoutClinic()" style="font-size:11px;padding:5px 10px;">🔓 Salir</button>
@@ -1860,7 +2021,7 @@ function renderCPanel(){
         <div class="stat-b" style="border-top:3px solid var(--orange-500);"><div class="stat-n" style="color:var(--orange-500);">${nOrange}</div><div class="stat-l">🟠 Atención</div></div>
         <div class="stat-b" style="border-top:3px solid var(--amber-500);"><div class="stat-n" style="color:var(--amber-600);">${nAmber}</div><div class="stat-l">🟡 Seguim.</div></div>
         <div class="stat-b" style="border-top:3px solid var(--green-600);"><div class="stat-n" style="color:var(--green-600);">${nGreen}</div><div class="stat-l">🟢 Estables</div></div>
-        <div class="stat-b" style="border-top:3px solid var(--blue-500);"><div class="stat-n" style="color:var(--blue-700);">${conc}%</div><div class="stat-l">Concord. IA</div></div>
+        <div class="stat-b" style="border-top:3px solid var(--blue-500);" title="ICC IA vs clínico (n=${agAI.n})"><div class="stat-n" style="color:${iccLab.color};font-size:${agAI.icc?'20':'16'}px;">${_dec(agAI.icc?.icc)}</div><div class="stat-l">ICC IA${agAI.n&&agAI.provisional?' · prov.':''}</div></div>
       </div>
     </div>
   </div>
@@ -2046,8 +2207,7 @@ function renderCReview(){
     .sort((a,b) => (b.clinicianValidatedAt||'').localeCompare(a.clinicianValidatedAt||''));
 
   const nVal = validados.length;
-  const nConc = validados.filter(r => r.clinicianCode != null && r.clinicianCode === r.aiCode).length;
-  const concPct = nVal ? Math.round(nConc/nVal*100) : null;
+  const agAI = computeAgreement(S.records,'ai');
 
   function cardPendiente(r) {
     const vt  = VISIT_TYPES.find(v=>v.code===r.tipoVisita);
@@ -2191,11 +2351,13 @@ function renderCReview(){
           <div class="stat-l">Validados</div>
         </div>
         <div class="stat-b" style="border-top:3px solid var(--blue-500);">
-          <div class="stat-n" style="color:var(--blue-700);">${concPct!=null?concPct+'%':'—'}</div>
-          <div class="stat-l">Concord. IA</div>
+          <div class="stat-n" style="color:var(--blue-700);">${agAI.n}</div>
+          <div class="stat-l">Pares IA</div>
         </div>
       </div>
-      <div class="alert al-b"><div class="al-dot db"></div><div class="al-text"><strong>Protocolo de concordancia</strong>Clasifique cada imagen con la escala Murray (grado 1–8). Objetivo: ICC ≥ 0,75.</div></div>
+      ${renderDemoWarning()}
+      ${renderAgreementBlock(agAI,'🤖 IA frente a clínico')}
+      <div class="alert al-b"><div class="al-dot db"></div><div class="al-text"><strong>Protocolo de concordancia</strong>Clasifique cada imagen con la escala Murray (grado 1–8). Objetivo: ICC ≥ 0,75 (ICC de acuerdo absoluto, medida única). Interpretación (Koo y Li 2016): &lt; 0,50 pobre · 0,50–0,75 moderada · 0,75–0,90 buena · &gt; 0,90 excelente. Con menos de ${AGREE_MIN_N} pares el resultado es provisional.</div></div>
     </div>
   </div>
 
@@ -2234,7 +2396,8 @@ function renderCData(){
   const withProfile=Object.keys(S.profiles).length;
   const valRecs=S.records.filter(r=>r.murray&&r.clinicianGrade!=null);
   const rev=valRecs.length;
-  const conc=rev?Math.round(valRecs.filter(r=>r.clinicianCode===r.aiCode).length/rev*100):0;
+  const agAI=computeAgreement(S.records,'ai');
+  const iccTxt=agAI.icc?`${_dec(agAI.icc.icc)}${agAI.icc.lo!=null?` [${_dec(agAI.icc.lo)}–${_dec(agAI.icc.hi)}]`:''} · n=${agAI.n}${agAI.provisional?' (prov.)':''}`:'—';
   const pend=S.records.filter(r=>r.murray&&r.clinicianGrade==null).length;
   return`<div class="card"><div class="card-hdr"><div class="ci">💾</div><h2>Datos del estudio</h2></div>
   <div class="card-body">
@@ -2244,10 +2407,11 @@ function renderCData(){
       <div class="stat-b"><div class="stat-n">${withProfile}</div><div class="stat-l">Con perfil BSI</div></div>
     </div>
     <button class="btn btn-primary btn-full" onclick="exportCSV()" style="margin-bottom:8px;">📥 Descargar CSV (incluye BSI, e-FACED, validación clínica)</button>
+    <button class="btn btn-ghost btn-full" onclick="exportPairsCSV()" style="margin-bottom:8px;">📊 Descargar CSV de pares para concordancia (SPSS / R)</button>
   </div></div>
   <div class="card"><div class="card-hdr"><div class="ci">ℹ️</div><h2>Estado del estudio</h2></div>
   <div class="card-body">
-    ${[['Versión','BRONCO-COLOR v3.1'],['Fase','2a — Validación clínica'],['Firebase',window.FIREBASE_READY?'✅ Conectado':'⚠️ Modo demo'],['Registros esputo',withM],['Registros CAT',withCat],['Perfiles clínicos',withProfile],['Pendientes revisión',pend],['Validados clínico',rev],['Concordancia IA/Clínico',rev?conc+'%':'—']].map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--grey-100);font-size:12px;"><span style="color:var(--grey-500);">${k}</span><span style="color:var(--grey-900);font-family:var(--mono);font-size:11px;">${v}</span></div>`).join('')}
+    ${[['Versión','BRONCO-COLOR v3.1'],['Fase','4 — Concordancia IA/clínico'],['Firebase',window.FIREBASE_READY?'✅ Conectado':'⚠️ Modo demo'],['Registros esputo',withM],['Registros CAT',withCat],['Perfiles clínicos',withProfile],['Pendientes revisión',pend],['Validados clínico',rev],['ICC IA/Clínico (IC 95 %)',iccTxt],['Acuerdo exacto IA/Clínico',_pct(agAI.exact)]].map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--grey-100);font-size:12px;"><span style="color:var(--grey-500);">${k}</span><span style="color:var(--grey-900);font-family:var(--mono);font-size:11px;">${v}</span></div>`).join('')}
   </div></div>`;
 }
 
