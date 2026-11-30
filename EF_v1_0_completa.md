@@ -63,7 +63,7 @@ catDelta, catDeltaByQ{q1..q8}, wellbeingAuto, aiGrade, aiCode,
 aiConfidence, aiReasoning, murrayGrade
 
 ## 5. Decisiones clínicas pendientes
-- Modo ciego en vista validación: ¿desde el inicio?
+- Modo ciego en vista validación: SÍ, desde el inicio (decidido 2026-11-30, Fase 4)
 - Validación retroactiva de fotos antiguas: ¿se permite?
 - Frecuencia recomendada de revisión del panel
 - Umbral exacto para disnea grave nueva: cat_q4=5 con basal ≤2
@@ -74,6 +74,6 @@ aiConfidence, aiReasoning, murrayGrade
 - Fase 2a ✅ Vista validación clínica Murray 1-8
 - Fase 2b ✅ Refactor wizard CAT
 - Fase 3 🔄 Sistema alertas v2 (Cambios A/B/C en curso, D pendiente)
-- Fase 4 ⏸ Métricas ICC en tiempo real
+- Fase 4 ✅ Métricas ICC (IA y paciente vs clínico), modo ciego, solo Neumología valida
 - Fase 5 ⏸ Pruebas piloto 30-50 registros
 - Fase 6 ⏸ Documentación + dossier CEIC
