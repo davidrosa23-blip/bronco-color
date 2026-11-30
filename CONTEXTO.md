@@ -115,7 +115,7 @@ alertReasons[], alertAcknowledged, alertAckBy, alertAckAt
 - **Servicio**: Cloudflare Worker con Cron Trigger (`worker-recordatorio/`) + API REST de EmailJS.
   Elegido frente a Firebase Cloud Functions para no necesitar el plan Blaze.
 - **Reglas** (acordadas con el investigador):
-  - Se cuentan **días laborables** (L–V, sin festivos de Cataluña), no horas naturales.
+  - Se cuentan **días laborables** (L–V, sin festivos de Cataluña ni los locales de Barcelona: Segunda Pascua y La Mercè), no horas naturales.
   - Recordatorio **único** tras 2 días laborables completos desde el día de la alerta;
     nada tras 4 días laborables (EF §1.7). Envío a las **9:00 hora de Madrid**.
     Ej.: alerta el viernes → recordatorio el miércoles a las 9:00.
