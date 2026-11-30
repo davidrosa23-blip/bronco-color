@@ -1302,6 +1302,7 @@ async function clinValidate(recordId, grade1to8, notes) {
   const m = MURRAY[grade1to8 - 1];
   const r = S.records.find(x => x.id === recordId);
   if (!r) return;
+  if (S.clinicRole !== 'neumo') { alert('Solo Neumología puede validar clasificaciones.'); return; }
   r.clinicianGrade       = grade1to8;
   r.clinicianCode        = m.code;
   r.clinicianValidatedAt = new Date().toISOString();
@@ -2208,6 +2209,7 @@ function renderCReview(){
 
   const nVal = validados.length;
   const agAI = computeAgreement(S.records,'ai');
+  const agPt = computeAgreement(S.records,'patient');
 
   function cardPendiente(r) {
     const vt  = VISIT_TYPES.find(v=>v.code===r.tipoVisita);
@@ -2263,22 +2265,10 @@ function renderCReview(){
         ? `<img src="${r.image}" style="width:100%;max-height:150px;object-fit:cover;border-radius:9px;border:1px solid var(--grey-200);margin-bottom:10px;">`
         : `<div style="background:var(--grey-100);border-radius:9px;height:55px;display:flex;align-items:center;justify-content:center;color:var(--grey-400);font-size:12px;margin-bottom:10px;">🖼️ Sin imagen adjunta</div>`}
 
-      <!-- IA vs Paciente -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px;">
-        <div style="background:var(--blue-50);border:1px solid var(--blue-200);border-radius:8px;padding:8px;text-align:center;">
-          <div style="font-size:9px;color:var(--grey-400);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;">🤖 IA</div>
-          ${aiM
-            ? `<div class="${aiM.sw}" style="height:28px;border-radius:5px;border:1px solid rgba(0,0,0,.1);margin-bottom:3px;"></div>
-               <div style="font-size:12px;font-weight:700;">Grado ${aiGradeNum} · <span class="tag ${aiM.tag}">${aiM.code}</span></div>
-               <div style="font-size:9px;color:var(--grey-400);">Confianza: ${r.aiConfidence==='alta'?'🟢 Alta':r.aiConfidence==='media'?'🟡 Media':'🔴 Baja'}</div>`
-            : `<div style="font-size:11px;color:var(--grey-400);">Sin lectura IA</div>`}
-        </div>
-        <div style="background:var(--grey-50);border:1px solid var(--grey-200);border-radius:8px;padding:8px;text-align:center;">
-          <div style="font-size:9px;color:var(--grey-400);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;">👤 Paciente</div>
-          <div class="${mi.sw}" style="height:28px;border-radius:5px;border:1px solid rgba(0,0,0,.1);margin-bottom:3px;"></div>
-          <div style="font-size:12px;font-weight:700;">Grado ${mi.grade} · <span class="tag ${mi.tag}">${mi.code}</span></div>
-          <div style="font-size:9px;color:var(--grey-400);">${mi.label}</div>
-        </div>
+      <!-- Modo ciego (Fase 4): grado IA y grado paciente ocultos hasta validar -->
+      <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--grey-50);border:1px dashed var(--grey-300);border-radius:8px;margin-bottom:10px;font-size:11px;color:var(--grey-500);">
+        <span style="font-size:15px;">🙈</span>
+        <span><strong style="color:var(--grey-700);">Modo ciego</strong> · El grado de la IA y el del paciente se muestran después de validar, para no condicionar su valoración.</span>
       </div>
 
       <!-- CAT + delta -->
@@ -2298,6 +2288,7 @@ function renderCReview(){
         ${(r.symptoms||[]).map(s=>`<span class="sym-chip">${s}</span>`).join('')}
       </div>
 
+      ${S.clinicRole!=='neumo'?`<div class="alert al-b" style="margin-bottom:0;"><div class="al-dot db"></div><div class="al-text"><strong>Solo Neumología valida</strong>La validación Murray la realiza el neumólogo (clave de Neumología).</div></div></div>`:''}${S.clinicRole!=='neumo'?'':`
       <!-- Selector 8 swatches Murray -->
       <div style="font-size:11px;font-weight:600;color:var(--grey-700);margin-bottom:6px;">Valoración clínica (escala Murray):</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:8px;">
@@ -2316,19 +2307,22 @@ function renderCReview(){
       <!-- Botón validar -->
       <button class="btn btn-primary btn-full val-btn" data-rid="${r.id}" data-grade="" disabled
         style="font-size:13px;">✅ Validar clasificación</button>
-    </div>`;
+    </div>`}`;
   }
 
   function cardValidado(r) {
     const aiM  = r.aiGrade ? MURRAY[r.aiGrade-1] : null;
     const clinM = r.clinicianGrade ? MURRAY[r.clinicianGrade-1] : null;
-    const concColor = r.clinicianCode===r.aiCode ? 'var(--green-600)' : 'var(--amber-600)';
-    const concText  = r.clinicianCode===r.aiCode ? '✓ Concordante' : '! Discordante';
+    const dAI = aiM && clinM ? Math.abs(r.aiGrade - r.clinicianGrade) : null;
+    const concColor = dAI===0 ? 'var(--green-600)' : dAI===1 ? 'var(--amber-600)' : 'var(--red-600)';
+    const concText  = dAI==null ? '' : dAI===0 ? '✓ IA exacta' : dAI===1 ? '≈ IA ±1 grado' : `! IA a ${dAI} grados`;
+    const pG = _validGrade(Number(r.murrayGrade)) ? Number(r.murrayGrade) : null;
     return`<div style="border:1px solid var(--grey-200);border-radius:10px;padding:10px;margin-bottom:8px;opacity:.8;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="font-weight:600;font-size:12px;">${r.patientId}</span>
         <span style="font-size:10px;color:var(--grey-400);font-family:var(--mono);">${r.fecha}</span>
         ${aiM?`<span style="font-size:10px;">🤖 G${r.aiGrade}·${r.aiCode}</span>`:''}
+        ${pG?`<span style="font-size:10px;">👤 G${pG}</span>`:''}
         ${clinM?`<span style="font-size:10px;">👨‍⚕️ G${r.clinicianGrade}·${r.clinicianCode}</span>`:''}
         <span style="font-size:10px;font-weight:700;color:${concColor};margin-left:auto;">${concText}</span>
       </div>
@@ -2357,6 +2351,8 @@ function renderCReview(){
       </div>
       ${renderDemoWarning()}
       ${renderAgreementBlock(agAI,'🤖 IA frente a clínico')}
+      <div style="border-top:1px solid var(--grey-100);margin:10px 0;"></div>
+      ${renderAgreementBlock(agPt,'👤 Paciente frente a clínico')}
       <div class="alert al-b"><div class="al-dot db"></div><div class="al-text"><strong>Protocolo de concordancia</strong>Clasifique cada imagen con la escala Murray (grado 1–8). Objetivo: ICC ≥ 0,75 (ICC de acuerdo absoluto, medida única). Interpretación (Koo y Li 2016): &lt; 0,50 pobre · 0,50–0,75 moderada · 0,75–0,90 buena · &gt; 0,90 excelente. Con menos de ${AGREE_MIN_N} pares el resultado es provisional.</div></div>
     </div>
   </div>
@@ -2411,7 +2407,7 @@ function renderCData(){
   </div></div>
   <div class="card"><div class="card-hdr"><div class="ci">ℹ️</div><h2>Estado del estudio</h2></div>
   <div class="card-body">
-    ${[['Versión','BRONCO-COLOR v3.1'],['Fase','4 — Concordancia IA/clínico'],['Firebase',window.FIREBASE_READY?'✅ Conectado':'⚠️ Modo demo'],['Registros esputo',withM],['Registros CAT',withCat],['Perfiles clínicos',withProfile],['Pendientes revisión',pend],['Validados clínico',rev],['ICC IA/Clínico (IC 95 %)',iccTxt],['Acuerdo exacto IA/Clínico',_pct(agAI.exact)]].map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--grey-100);font-size:12px;"><span style="color:var(--grey-500);">${k}</span><span style="color:var(--grey-900);font-family:var(--mono);font-size:11px;">${v}</span></div>`).join('')}
+    ${[['Versión','BRONCO-COLOR v3.1'],['Fase','4 — Concordancia IA/clínico'],['Firebase',window.FIREBASE_READY?'✅ Conectado':'⚠️ Modo demo'],['Registros esputo',withM],['Registros CAT',withCat],['Perfiles clínicos',withProfile],['Pendientes revisión',pend],['Validados clínico',rev],['ICC IA/Clínico (IC 95 %)',iccTxt],['Acuerdo exacto IA/Clínico',_pct(agAI.exact)],['ICC Paciente/Clínico',(()=>{const a=computeAgreement(S.records,'patient');return a.icc?`${_dec(a.icc.icc)}${a.icc.lo!=null?` [${_dec(a.icc.lo)}–${_dec(a.icc.hi)}]`:''} · n=${a.n}${a.provisional?' (prov.)':''}`:'—';})()]].map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--grey-100);font-size:12px;"><span style="color:var(--grey-500);">${k}</span><span style="color:var(--grey-900);font-family:var(--mono);font-size:11px;">${v}</span></div>`).join('')}
   </div></div>`;
 }
 

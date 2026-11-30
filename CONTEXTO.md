@@ -117,6 +117,21 @@ alertReasons[], alertAcknowledged, alertAckBy, alertAckAt
 - Requiere Firebase Cloud Functions + decisión de servicio email
   (EmailJS REST API o Firebase Trigger Email extension).
 
+### ✅ Fase 4 — Concordancia IA / paciente vs clínico (2026-11-30)
+- `computeAgreement(records, rater)` (`rater`: `'ai'` usa `aiGrade`, `'patient'` usa `murrayGrade`):
+  única fuente de las métricas en Panel, Validación y Datos.
+- ICC(A,1) (dos vías, acuerdo absoluto, medida única = ICC(2,1) Shrout-Fleiss) + IC 95 %
+  (método F, McGraw & Wong; F programada en el archivo). Kappa ponderado cuadrático,
+  acuerdo exacto y ±1, sesgo medio, % misma categoría, matriz 8×8, desglose por `aiConfidence`.
+  Verificado contra pingouin y scikit-learn.
+- Solo pares con ambos grados 1–8. `AGREE_MIN_N = 30`: por debajo, "provisional".
+- `S.isDemo`: aviso cuando las métricas salen de `genDemoRecords()`.
+- **Modo ciego**: la tarjeta pendiente no muestra grado IA ni del paciente; se ven tras validar.
+- **Solo Neumología valida**: con clave GESTORA no hay selector; `clinValidate` lo bloquea.
+- `clinicianBy` guardado al validar; columna `Clinico_Por` en CSV.
+- `exportPairsCSV()`: CSV de pares para SPSS / R.
+- Sin escucha en vivo de Firestore (decisión de David: basta con recargar).
+
 ## Commits relevantes
 ```
 8e6110e  Fase 3 (A/B/C): sistema alertas v2 — naranja, EF v1.0, ack
