@@ -2212,7 +2212,9 @@ function renderCPatient(){
 function renderCReview(){
   const pendientes = S.records
     .filter(r => r.murray && (r.clinicianGrade == null))
-    .sort((a,b) => (ALERT_PRIORITY[b.alertLevel]||0)-(ALERT_PRIORITY[a.alertLevel]||0) || (b.fecha||'').localeCompare(a.fecha||''));
+    // Modo ciego: orden solo por fecha. Ordenar por nivel de alerta delataría el grado del
+    // paciente, porque computeAlert usa murrayGrade (criterio 'esputo_grave').
+    .sort((a,b) => (b.fecha||'').localeCompare(a.fecha||''));
   const validados = S.records
     .filter(r => r.murray && r.clinicianGrade != null)
     .sort((a,b) => (b.clinicianValidatedAt||'').localeCompare(a.clinicianValidatedAt||''));
@@ -2227,7 +2229,9 @@ function renderCReview(){
     const aiGradeNum = (r.aiGrade != null && r.aiGrade >= 1 && r.aiGrade <= 8) ? r.aiGrade : null;
     const aiM = aiGradeNum != null ? MURRAY[aiGradeNum - 1] : null;
     const lv  = r.cat!=null ? catLevel(r.cat) : null;
-    const alertBorder = r.alertLevel==='rojo'?'var(--red-600)':r.alertLevel==='naranja'?'var(--orange-500)':r.alertLevel==='ambar'?'var(--amber-500)':'var(--grey-200)';
+    // Modo ciego: borde neutro y sin icono de alerta en la tarjeta pendiente. El nivel de
+    // alerta depende en parte del grado del paciente (esputo_grave), así que sería una pista.
+    const alertBorder = 'var(--grey-200)';
 
     // Delta CAT
     let deltaHtml = '';
@@ -2267,7 +2271,6 @@ function renderCReview(){
           <span style="font-size:11px;color:var(--grey-400);font-family:var(--mono);margin-left:7px;">${r.fecha}</span>
           ${vt?`<span class="vtype-badge ${r.tipoVisita==='urgente'?'vt-urgent':r.tipoVisita==='seguimiento'?'vt-extra':'vt-weekly'}" style="margin-left:6px;margin-bottom:0;">${vt.icon} ${vt.title}</span>`:''}
         </div>
-        <span style="font-size:15px;">${r.alertLevel==='rojo'?'🔴':r.alertLevel==='ambar'?'🟡':'🟢'}</span>
       </div>
 
       <!-- Imagen -->
